@@ -1,0 +1,2252 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="スマイルトリガー">
+  <meta name="theme-color" content="#38bdf8">
+  <title>カメラ目線キャッチ！キッズ・スマイル・トリガー</title>
+  <!-- 単一HTML完結のSVGファビコン -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='40' fill='%2338bdf8'/%3E%3Ccircle cx='90' cy='96' r='54' fill='%23fde047' stroke='%237c2d12' stroke-width='8'/%3E%3Ccircle cx='54' cy='58' r='18' fill='%23facc15' stroke='%237c2d12' stroke-width='7'/%3E%3Ccircle cx='126' cy='58' r='18' fill='%23facc15' stroke='%237c2d12' stroke-width='7'/%3E%3Ccircle cx='72' cy='88' r='9' fill='%230f172a'/%3E%3Ccircle cx='108' cy='88' r='9' fill='%230f172a'/%3E%3Cpath d='M72,114 Q90,132 108,114' fill='none' stroke='%237c2d12' stroke-width='8' stroke-linecap='round'/%3E%3C/svg%3E">
+  <!-- iOSホーム画面用PNGアイコン & Web App Manifest（JSで動的生成して適用） -->
+  <link id="apple-touch-icon" rel="apple-touch-icon" sizes="180x180">
+  <link id="pwa-manifest" rel="manifest">
+  <style>
+    /* =========================================================================
+       1. リセット & ルート構造（モバイル表示崩れ・スクロール防止）
+       ========================================================================= */
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      overscroll-behavior: none;
+      box-sizing: border-box;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-touch-callout: none;
+      background-color: #38bdf8;
+      color: #0f172a;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* =========================================================================
+       2. レイヤー分離（明確な z-index 管理）
+       ========================================================================= */
+    /* フラッシュ検知用常駐 <video>（レイアウト・タップに一切干渉しない） */
+    #flash-video {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 1px;
+      height: 1px;
+      opacity: 0.001;
+      pointer-events: none;
+      z-index: -1;
+    }
+
+    /* メインステージ */
+    #stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+      transition: background 0.5s ease;
+      cursor: pointer;
+    }
+
+    /* 背景の装飾リング */
+    .bg-burst {
+      position: absolute;
+      width: min(120vw, 120dvh);
+      height: min(120vw, 120dvh);
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(255, 255, 255, 0.35) 0%, rgba(255, 255, 255, 0) 68%);
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    /* 掛け声・反応時の吹き出しバッジ */
+    #reaction-badge {
+      position: absolute;
+      top: max(18px, calc(env(safe-area-inset-top) + 12px));
+      left: 50%;
+      transform: translateX(-50%) scale(0.8);
+      z-index: 15;
+      background: #ffffff;
+      color: #0f172a;
+      font-weight: 900;
+      font-size: clamp(18px, 4.5vw, 28px);
+      padding: 10px 24px;
+      border-radius: 999px;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.22);
+      border: 4px solid #facc15;
+      opacity: 0;
+      pointer-events: none;
+      white-space: nowrap;
+      transition: opacity 0.2s ease, transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    #reaction-badge.show {
+      opacity: 1;
+      transform: translateX(-50%) scale(1);
+    }
+
+    /* キャラクターコンテナ */
+    #character-wrap {
+      position: relative;
+      z-index: 10;
+      width: min(78vw, 68dvh);
+      height: min(78vw, 68dvh);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      will-change: transform;
+      animation: idleFloat 2.8s ease-in-out infinite;
+    }
+
+    #character-wrap svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+      filter: drop-shadow(0 16px 24px rgba(0, 0, 0, 0.22));
+    }
+
+    /* 待機時のゆらゆら揺れ */
+    @keyframes idleFloat {
+      0%, 100% {
+        transform: translateY(0px) rotate(-2deg) scale(1);
+      }
+      50% {
+        transform: translateY(-12px) rotate(2deg) scale(1.03);
+      }
+    }
+
+    /* 掛け声・タップ時のジャンプ反応 */
+    #character-wrap.react-jump {
+      animation: jumpPop 0.65s cubic-bezier(0.22, 1.4, 0.36, 1) forwards;
+    }
+
+    @keyframes jumpPop {
+      0% {
+        transform: scale(1) translateY(0) rotate(0deg);
+      }
+      30% {
+        transform: scale(1.24) translateY(-28px) rotate(-6deg);
+      }
+      60% {
+        transform: scale(0.94) translateY(6px) rotate(5deg);
+      }
+      100% {
+        transform: scale(1) translateY(0) rotate(0deg);
+      }
+    }
+
+    /* フラッシュ検知時のスーパーリアクション */
+    #character-wrap.react-flash {
+      animation: flashDance 0.9s cubic-bezier(0.22, 1.5, 0.36, 1) forwards;
+    }
+
+    @keyframes flashDance {
+      0% {
+        transform: scale(1) rotate(0deg);
+      }
+      25% {
+        transform: scale(1.3) rotate(-10deg) translateY(-22px);
+      }
+      55% {
+        transform: scale(1.25) rotate(10deg) translateY(-16px);
+      }
+      80% {
+        transform: scale(0.96) rotate(-4deg) translateY(4px);
+      }
+      100% {
+        transform: scale(1) rotate(0deg) translateY(0);
+      }
+    }
+
+    /* SVG内の瞬きアニメーション */
+    .char-eye {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: blinkEyes 4.2s infinite;
+    }
+
+    @keyframes blinkEyes {
+      0%, 92%, 100% {
+        transform: scaleY(1);
+      }
+      96% {
+        transform: scaleY(0.08);
+      }
+    }
+
+    /* 画面下部の控えめなステータスドット（撮影者向け） */
+    #status-pills {
+      position: fixed;
+      bottom: max(10px, env(safe-area-inset-bottom));
+      left: max(12px, env(safe-area-inset-left));
+      z-index: 25;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(15, 23, 42, 0.35);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      padding: 5px 10px;
+      border-radius: 999px;
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 700;
+      pointer-events: none;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #94a3b8;
+      display: inline-block;
+    }
+
+    .status-dot.on {
+      background: #4ade80;
+      box-shadow: 0 0 8px #4ade80;
+    }
+
+    /* 紙吹雪・虹・キラキラ星 演出用Canvas */
+    #fx-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 20;
+    }
+
+    /* 右上の控えめな操作ボタン（歯車・全画面） */
+    #top-controls {
+      position: fixed;
+      top: max(12px, env(safe-area-inset-top));
+      right: max(12px, env(safe-area-inset-right));
+      z-index: 30;
+      display: flex;
+      gap: 8px;
+    }
+
+    .icon-btn {
+      width: 44px;
+      height: 44px;
+      border: none;
+      border-radius: 12px;
+      background: rgba(15, 23, 42, 0.38);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      color: #ffffff;
+      font-size: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+      transition: transform 0.12s ease, background 0.15s ease;
+    }
+
+    .icon-btn:active {
+      transform: scale(0.92);
+      background: rgba(15, 23, 42, 0.6);
+    }
+
+    /* =========================================================================
+       3. 起動時スタートオーバーレイ
+       ========================================================================= */
+    #start-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(15, 23, 42, 0.85);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+
+    #start-overlay.hidden {
+      display: none;
+    }
+
+    .start-card {
+      width: min(92vw, 420px);
+      background: #ffffff;
+      color: #0f172a;
+      border-radius: 20px;
+      padding: 24px 20px;
+      text-align: center;
+      box-shadow: 0 24px 48px rgba(0, 0, 0, 0.35);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .start-emoji {
+      font-size: 48px;
+      line-height: 1;
+    }
+
+    .start-title {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 900;
+      color: #0f172a;
+    }
+
+    .start-desc {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.6;
+      color: #475569;
+    }
+
+    .btn-primary {
+      width: 100%;
+      padding: 14px 16px;
+      border: none;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #f59e0b, #ea580c);
+      color: #ffffff;
+      font-size: 16px;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 8px 18px rgba(234, 88, 12, 0.32);
+      transition: transform 0.12s ease;
+    }
+
+    .btn-primary:active {
+      transform: scale(0.97);
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.65;
+      cursor: wait;
+      transform: none;
+    }
+
+    .btn-secondary {
+      width: 100%;
+      padding: 12px 16px;
+      border: 2px solid #cbd5e1;
+      border-radius: 14px;
+      background: #f8fafc;
+      color: #334155;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.12s ease;
+    }
+
+    .btn-secondary:active {
+      transform: scale(0.97);
+    }
+
+    .error-msg {
+      display: none;
+      font-size: 12px;
+      color: #b91c1c;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      border-radius: 10px;
+      padding: 8px 10px;
+      text-align: left;
+    }
+
+    .error-msg.show {
+      display: block;
+    }
+
+    .status-msg {
+      display: none;
+      font-size: 12px;
+      color: #0369a1;
+      background: #f0f9ff;
+      border: 1px solid #bae6fd;
+      border-radius: 10px;
+      padding: 8px 10px;
+      text-align: left;
+      font-weight: 700;
+    }
+
+    .status-msg.show {
+      display: block;
+    }
+
+    .pwa-hint {
+      margin: 2px 0 0;
+      font-size: 11px;
+      line-height: 1.5;
+      color: #64748b;
+    }
+
+    /* =========================================================================
+       4. 設定モーダル（ヘッダー固定＋ボディのみ縦スクロール）
+       ========================================================================= */
+    #settings-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(0, 0, 0, 0.6);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+    }
+
+    #settings-modal.open {
+      display: flex;
+    }
+
+    .settings-card {
+      display: flex;
+      flex-direction: column;
+      width: min(94vw, 480px);
+      max-height: 86dvh;
+      background: #ffffff;
+      color: #1e293b;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.3);
+    }
+
+    .settings-header {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 18px;
+      border-bottom: 1px solid #e2e8f0;
+      background: #f8fafc;
+    }
+
+    .settings-header h2 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 800;
+      color: #0f172a;
+    }
+
+    .btn-close {
+      border: none;
+      background: #e2e8f0;
+      color: #0f172a;
+      font-size: 14px;
+      font-weight: 800;
+      padding: 8px 14px;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+
+    .btn-close:active {
+      background: #cbd5e1;
+    }
+
+    .settings-body {
+      flex: 1;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    /* 設定セクション共通 */
+    .setting-section {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .section-title {
+      font-size: 14px;
+      font-weight: 800;
+      color: #0f172a;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .badge-status {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #e2e8f0;
+      color: #475569;
+    }
+
+    .badge-status.active {
+      background: #dcfce7;
+      color: #15803d;
+    }
+
+    .badge-status.paused {
+      background: #fef3c7;
+      color: #b45309;
+    }
+
+    .badge-status.warn {
+      background: #fee2e2;
+      color: #b91c1c;
+    }
+
+    .flash-warning-box {
+      display: none;
+      font-size: 12px;
+      line-height: 1.5;
+      font-weight: 700;
+      color: #b91c1c;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      border-radius: 10px;
+      padding: 8px 10px;
+    }
+
+    .flash-warning-box.show {
+      display: block;
+    }
+
+    /* スイッチ・チェックボックス */
+    .toggle-checkbox {
+      width: 22px;
+      height: 22px;
+      accent-color: #f59e0b;
+      cursor: pointer;
+    }
+
+    .row-between {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #334155;
+    }
+
+    /* リアルタイムメーター */
+    .meter-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .meter-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: #64748b;
+      font-weight: 600;
+    }
+
+    .meter-track {
+      position: relative;
+      width: 100%;
+      height: 14px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .meter-fill {
+      height: 100%;
+      width: 0%;
+      background: #10b981;
+      transition: width 0.06s linear;
+    }
+
+    .meter-fill.flash {
+      background: #f59e0b;
+    }
+
+    .meter-thresh-line {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 3px;
+      background: #ef4444;
+      left: 45%;
+    }
+
+    /* レンジスライダー */
+    .slider-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: #f59e0b;
+      cursor: pointer;
+    }
+
+    /* フラッシュ用小型Canvasプレビュー */
+    .flash-monitor-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .cam-preview-box {
+      position: relative;
+      width: 80px;
+      height: 60px;
+      flex-shrink: 0;
+      border-radius: 10px;
+      overflow: hidden;
+      background: #0f172a;
+      border: 1px solid #cbd5e1;
+    }
+
+    #cam-preview-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      object-fit: cover;
+    }
+
+    .cam-off-text {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 800;
+      color: rgba(255, 255, 255, 0.7);
+      pointer-events: none;
+    }
+
+    .cam-off-text.hidden {
+      display: none;
+    }
+
+    /* テキスト入力（iOS自動ズーム防止のため必ず font-size: 16px） */
+    input[type="text"] {
+      font-size: 16px;
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      background: #ffffff;
+      color: #0f172a;
+      outline: none;
+      user-select: text;
+      -webkit-user-select: text;
+      -webkit-touch-callout: default;
+    }
+
+    input[type="text"]:focus {
+      border-color: #8b5cf6;
+      box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.18);
+    }
+
+    .input-label {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      color: #475569;
+      margin-bottom: 4px;
+    }
+
+    .char-kw-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .char-kw-head {
+      font-size: 12px;
+      font-weight: 700;
+      color: #334155;
+    }
+
+    .speech-log {
+      font-size: 12px;
+      color: #475569;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-weight: 600;
+    }
+
+    /* キャラクター手動選択グリッド */
+    .char-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .char-pick-btn {
+      border: 2px solid #e2e8f0;
+      background: #ffffff;
+      border-radius: 12px;
+      padding: 8px 4px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #1e293b;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+    }
+
+    .char-pick-btn.active {
+      border-color: #f59e0b;
+      background: #fffbeb;
+    }
+
+    .char-pick-emoji {
+      font-size: 22px;
+      line-height: 1.2;
+    }
+
+    /* テストボタン・リセットボタン */
+    .btn-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .btn-action {
+      flex: 1;
+      padding: 10px 12px;
+      border: none;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+      color: #ffffff;
+    }
+
+    .btn-action.voice {
+      background: #0284c7;
+    }
+
+    .btn-action.flash {
+      background: #d97706;
+    }
+
+    .btn-small {
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #475569;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 6px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <!-- フラッシュ解析専用の常駐video要素（画面裏でインライン維持） -->
+  <video id="flash-video" autoplay playsinline webkit-playsinline muted></video>
+
+  <!-- オフスクリーン解析用Canvas（64x48） -->
+  <canvas id="analysis-canvas" width="64" height="48" style="display:none;"></canvas>
+
+  <!-- メインステージ -->
+  <main id="stage" aria-label="キャラクター表示エリア（タップで反応）">
+    <div class="bg-burst"></div>
+    <div id="reaction-badge">はい、チーズ！✨</div>
+    <div id="character-wrap"></div>
+  </main>
+
+  <!-- 紙吹雪・虹・キラキラ星 演出用Canvas -->
+  <canvas id="fx-canvas"></canvas>
+
+  <!-- 右上の控えめな操作ボタン -->
+  <div id="top-controls">
+    <button id="btn-fullscreen" class="icon-btn" type="button" title="全画面切替" aria-label="全画面切替">⛶</button>
+    <button id="btn-open-settings" class="icon-btn" type="button" title="設定" aria-label="設定を開く">⚙️</button>
+  </div>
+
+  <!-- 左下の控えめなセンサー稼働インジケーター -->
+  <div id="status-pills">
+    <span><i id="dot-mic" class="status-dot"></i> マイク</span>
+    <span><i id="dot-cam" class="status-dot"></i> 閃光</span>
+    <span><i id="dot-wake" class="status-dot"></i> 画面維持</span>
+  </div>
+
+  <!-- 起動時スタートオーバーレイ -->
+  <div id="start-overlay">
+    <div class="start-card">
+      <div class="start-emoji">📸🦁✨</div>
+      <h1 class="start-title">キッズ・スマイル・トリガー</h1>
+      <p class="start-desc">
+        カメラ上部に取り付けてハンズフリーで使える集合写真サポートアプリです。<br>
+        「はいチーズ！」の声やストロボの閃光に反応して、キャラクターが楽しく動きます。
+      </p>
+      <div id="start-status" class="status-msg"></div>
+      <div id="start-error" class="error-msg"></div>
+      <button id="btn-start-sensors" class="btn-primary" type="button">カメラ・マイクを有効にして開始</button>
+      <button id="btn-start-demo" class="btn-secondary" type="button">デモモードで開始（権限なし）</button>
+      <p class="pwa-hint">💡 Safari / Chrome で開いて「ホーム画面に追加」すると全画面アプリとして使えます</p>
+    </div>
+  </div>
+
+  <!-- 設定モーダル -->
+  <div id="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="settings-card">
+      <div class="settings-header">
+        <h2 id="settings-title">⚙️ 撮影・センサー設定</h2>
+        <button id="btn-close-settings" class="btn-close" type="button">× 閉じる</button>
+      </div>
+
+      <div class="settings-body">
+        <!-- 0. 動作テスト & 基本設定 -->
+        <section class="setting-section">
+          <div class="section-title">🎬 テスト &amp; 基本設定</div>
+          <div class="btn-row">
+            <button id="btn-test-voice" class="btn-action voice" type="button">📣 掛け声テスト</button>
+            <button id="btn-test-flash" class="btn-action flash" type="button">⚡ フラッシュ演出</button>
+          </div>
+          <label class="row-between">
+            <span>🔊 効果音（シンセサイザー）</span>
+            <input id="chk-sfx" class="toggle-checkbox" type="checkbox" checked>
+          </label>
+          <label class="row-between">
+            <span>🔄 掛け声で自動キャラチェンジ</span>
+            <input id="chk-autoswitch" class="toggle-checkbox" type="checkbox" checked>
+          </label>
+        </section>
+
+        <!-- 1. キャラクター選択 -->
+        <section class="setting-section">
+          <div class="section-title">🦁 キャラクター切替</div>
+          <div id="char-grid" class="char-grid"></div>
+        </section>
+
+        <!-- 2. マイク音量ピーク検知 -->
+        <section class="setting-section">
+          <div class="section-head">
+            <span class="section-title">🎤 マイク掛け声検知</span>
+            <input id="chk-voice-enable" class="toggle-checkbox" type="checkbox" checked>
+          </div>
+
+          <div class="meter-wrap">
+            <div class="meter-labels">
+              <span>リアルタイム音量</span>
+              <span id="val-mic-now">0</span>
+            </div>
+            <div class="meter-track">
+              <div id="bar-mic" class="meter-fill"></div>
+              <div id="line-mic-thresh" class="meter-thresh-line"></div>
+            </div>
+          </div>
+
+          <div class="slider-group">
+            <div class="meter-labels">
+              <span>反応しきい値（低いほど敏感）</span>
+              <span id="val-mic-thresh">45</span>
+            </div>
+            <input id="rng-mic-thresh" type="range" min="10" max="90" value="45">
+          </div>
+
+          <div class="slider-group">
+            <div class="meter-labels">
+              <span>連続反応の待機時間（クールダウン）</span>
+              <span id="val-cooldown">1.2秒</span>
+            </div>
+            <input id="rng-cooldown" type="range" min="4" max="30" value="12">
+          </div>
+        </section>
+
+        <!-- 3. フラッシュ閃光検知 -->
+        <section class="setting-section">
+          <div class="section-head">
+            <span class="section-title">
+              ⚡ フラッシュ（閃光）検知
+              <span id="flash-status-badge" class="badge-status">● 未開始</span>
+            </span>
+            <input id="chk-flash-enable" class="toggle-checkbox" type="checkbox" checked>
+          </div>
+
+          <div id="flash-warning-box" class="flash-warning-box"></div>
+
+          <div class="flash-monitor-row">
+            <div class="cam-preview-box">
+              <canvas id="cam-preview-canvas" width="80" height="60"></canvas>
+              <div id="cam-off-text" class="cam-off-text">OFF</div>
+            </div>
+            <div class="meter-wrap" style="flex: 1;">
+              <div class="meter-labels">
+                <span>輝度スパイク（Δ輝度）</span>
+                <span id="val-flash-now">0</span>
+              </div>
+              <div class="meter-track">
+                <div id="bar-flash" class="meter-fill flash"></div>
+                <div id="line-flash-thresh" class="meter-thresh-line"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="slider-group">
+            <div class="meter-labels">
+              <span>閃光しきい値（低いほど敏感）</span>
+              <span id="val-flash-thresh">35</span>
+            </div>
+            <input id="rng-flash-thresh" type="range" min="10" max="85" value="35">
+          </div>
+        </section>
+
+        <!-- 4. キーワード音声認識（任意ON/OFF） -->
+        <section class="setting-section">
+          <div class="section-head">
+            <span class="section-title">🗣️ キーワード音声認識（任意）</span>
+            <input id="chk-speech-enable" class="toggle-checkbox" type="checkbox">
+          </div>
+          <div id="speech-log" class="speech-log">待機中（OFF）</div>
+
+          <div class="row-between">
+            <span style="font-size: 12px; font-weight: 800; color: #475569;">📝 認識キーワード設定（自動保存）</span>
+            <button id="btn-reset-keywords" class="btn-small" type="button">初期値に戻す</button>
+          </div>
+
+          <div>
+            <label for="input-generic-kw" class="input-label">汎用トリガー語（カンマ区切り）</label>
+            <input id="input-generic-kw" type="text" placeholder="チーズ, はいチーズ, にっこり">
+          </div>
+
+          <div id="char-kw-list" style="display: flex; flex-direction: column; gap: 10px;"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * =========================================================================
+     * 1. 定数・デフォルト設定・localStorage 永続化
+     * =========================================================================
+     */
+    const STORAGE_KEY = 'kids_smile_trigger_v3';
+
+    const DEFAULT_GENERIC_KW = 'チーズ, はいチーズ, にっこり, こっち, いくよ, 笑って';
+    const DEFAULT_CHAR_KW = {
+      lion: 'ライオン, ガオー',
+      panda: 'パンダ, ササ',
+      rabbit: 'ウサギ, ピョン',
+      frog: 'カエル, ケロ',
+      dino: '恐竜, ガオ, ティラノ',
+      rocket: 'ロケット, 発射, ビューン'
+    };
+
+    const state = {
+      currentCharIndex: 0,
+      voiceEnabled: true,
+      flashEnabled: true,
+      sfxEnabled: true,
+      autoSwitchOnVoice: true,
+      speechEnabled: false,
+      micThreshold: 45,
+      flashThreshold: 35,
+      cooldownMs: 1200,
+      genericKeywordsStr: DEFAULT_GENERIC_KW,
+      charKeywordsMap: { ...DEFAULT_CHAR_KW },
+      lastVoiceTrigger: 0,
+      lastFlashTrigger: 0,
+      audioCtx: null,
+      analyser: null,
+      micStream: null,
+      camStream: null,
+      flashMode: 'none', // 'processor' | 'video' | 'paused' | 'none'
+      trackReader: null,
+      wakeLock: null,
+      recognition: null
+    };
+
+    function saveSettings() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          voiceEnabled: state.voiceEnabled,
+          flashEnabled: state.flashEnabled,
+          sfxEnabled: state.sfxEnabled,
+          autoSwitchOnVoice: state.autoSwitchOnVoice,
+          micThreshold: state.micThreshold,
+          flashThreshold: state.flashThreshold,
+          cooldownMs: state.cooldownMs,
+          genericKeywordsStr: state.genericKeywordsStr,
+          charKeywordsMap: state.charKeywordsMap
+        }));
+      } catch (e) {
+        // ストレージ利用不可環境では無視
+      }
+    }
+
+    function loadSettings() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const data = JSON.parse(raw);
+        if (typeof data.voiceEnabled === 'boolean') state.voiceEnabled = data.voiceEnabled;
+        if (typeof data.flashEnabled === 'boolean') state.flashEnabled = data.flashEnabled;
+        if (typeof data.sfxEnabled === 'boolean') state.sfxEnabled = data.sfxEnabled;
+        if (typeof data.autoSwitchOnVoice === 'boolean') state.autoSwitchOnVoice = data.autoSwitchOnVoice;
+        if (typeof data.micThreshold === 'number') state.micThreshold = data.micThreshold;
+        if (typeof data.flashThreshold === 'number') state.flashThreshold = data.flashThreshold;
+        if (typeof data.cooldownMs === 'number') state.cooldownMs = data.cooldownMs;
+        if (typeof data.genericKeywordsStr === 'string') state.genericKeywordsStr = data.genericKeywordsStr;
+        if (data.charKeywordsMap && typeof data.charKeywordsMap === 'object') {
+          state.charKeywordsMap = { ...DEFAULT_CHAR_KW, ...data.charKeywordsMap };
+        }
+      } catch (e) {
+        // 破損時はデフォルト維持
+      }
+    }
+
+    function parseKeywords(str) {
+      if (!str) return [];
+      return str.split(/[,、，\n]+/).map(s => s.trim()).filter(Boolean);
+    }
+
+    /**
+     * =========================================================================
+     * 2. 6種類の高コントラストSVGキャラクター定義
+     * =========================================================================
+     */
+    const CHARACTERS = [
+      {
+        id: 'lion',
+        name: 'ライオン',
+        emoji: '🦁',
+        bg: 'linear-gradient(135deg, #38bdf8 0%, #0284c7 100%)',
+        call: 'ガオー！ニコッ🦁',
+        svg: `
+          <svg viewBox="0 0 240 240" xmlns="http://www.w3.org/2000/svg">
+            <g fill="#ea580c" stroke="#7c2d12" stroke-width="5">
+              <circle cx="120" cy="40" r="28"/><circle cx="176" cy="64" r="28"/>
+              <circle cx="200" cy="120" r="28"/><circle cx="176" cy="176" r="28"/>
+              <circle cx="120" cy="200" r="28"/><circle cx="64" cy="176" r="28"/>
+              <circle cx="40" cy="120" r="28"/><circle cx="64" cy="64" r="28"/>
+            </g>
+            <circle cx="68" cy="70" r="22" fill="#facc15" stroke="#7c2d12" stroke-width="5"/>
+            <circle cx="172" cy="70" r="22" fill="#facc15" stroke="#7c2d12" stroke-width="5"/>
+            <circle cx="120" cy="124" r="74" fill="#fde047" stroke="#7c2d12" stroke-width="6"/>
+            <ellipse cx="78" cy="138" rx="14" ry="9" fill="#fb7185" opacity="0.75"/>
+            <ellipse cx="162" cy="138" rx="14" ry="9" fill="#fb7185" opacity="0.75"/>
+            <g class="char-eye">
+              <circle cx="92" cy="112" r="12" fill="#0f172a"/>
+              <circle cx="88" cy="107" r="4" fill="#ffffff"/>
+              <circle cx="148" cy="112" r="12" fill="#0f172a"/>
+              <circle cx="144" cy="107" r="4" fill="#ffffff"/>
+            </g>
+            <polygon points="108,132 132,132 120,146" fill="#7c2d12"/>
+            <path d="M98,154 Q120,176 142,154" fill="none" stroke="#7c2d12" stroke-width="6" stroke-linecap="round"/>
+          </svg>`
+      },
+      {
+        id: 'panda',
+        name: 'パンダ',
+        emoji: '🐼',
+        bg: 'linear-gradient(135deg, #4ade80 0%, #16a34a 100%)',
+        call: 'パンダだよ！🐼',
+        svg: `
+          <svg viewBox="0 0 240 240" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="62" cy="62" r="28" fill="#0f172a"/>
+            <circle cx="178" cy="62" r="28" fill="#0f172a"/>
+            <circle cx="120" cy="128" r="82" fill="#ffffff" stroke="#0f172a" stroke-width="7"/>
+            <ellipse cx="86" cy="118" rx="24" ry="28" transform="rotate(-18 86 118)" fill="#0f172a"/>
+            <ellipse cx="154" cy="118" rx="24" ry="28" transform="rotate(18 154 118)" fill="#0f172a"/>
+            <g class="char-eye">
+              <circle cx="90" cy="116" r="9" fill="#ffffff"/>
+              <circle cx="90" cy="116" r="4.5" fill="#0f172a"/>
+              <circle cx="150" cy="116" r="9" fill="#ffffff"/>
+              <circle cx="150" cy="116" r="4.5" fill="#0f172a"/>
+            </g>
+            <ellipse cx="70" cy="150" rx="14" ry="9" fill="#fb7185" opacity="0.8"/>
+            <ellipse cx="170" cy="150" rx="14" ry="9" fill="#fb7185" opacity="0.8"/>
+            <ellipse cx="120" cy="142" rx="14" ry="10" fill="#0f172a"/>
+            <path d="M100,162 Q120,182 140,162" fill="none" stroke="#0f172a" stroke-width="6" stroke-linecap="round"/>
+          </svg>`
+      },
+      {
+        id: 'rabbit',
+        name: 'ウサギ',
+        emoji: '🐰',
+        bg: 'linear-gradient(135deg, #f472b6 0%, #db2777 100%)',
+        call: 'ピョンピョン！🐰',
+        svg: `
+          <svg viewBox="0 0 240 240" xmlns="http://www.w3.org/2000/svg">
+            <ellipse cx="88" cy="62" rx="20" ry="52" transform="rotate(-10 88 62)" fill="#ffffff" stroke="#831843" stroke-width="6"/>
+            <ellipse cx="88" cy="66" rx="10" ry="34" transform="rotate(-10 88 66)" fill="#fbcfe8"/>
+            <ellipse cx="152" cy="62" rx="20" ry="52" transform="rotate(10 152 62)" fill="#ffffff" stroke="#831843" stroke-width="6"/>
+            <ellipse cx="152" cy="66" rx="10" ry="34" transform="rotate(10 152 66)" fill="#fbcfe8"/>
+            <circle cx="120" cy="146" r="72" fill="#ffffff" stroke="#831843" stroke-width="6"/>
+            <g class="char-eye">
+              <circle cx="92" cy="138" r="11" fill="#0f172a"/>
+              <circle cx="88" cy="134" r="4" fill="#ffffff"/>
+              <circle cx="148" cy="138" r="11" fill="#0f172a"/>
+              <circle cx="144" cy="134" r="4" fill="#ffffff"/>
+            </g>
+            <ellipse cx="74" cy="160" rx="14" ry="9" fill="#f472b6" opacity="0.7"/>
+            <ellipse cx="166" cy="160" rx="14" ry="9" fill="#f472b6" opacity="0.7"/>
+            <polygon points="112,156 128,156 120,166" fill="#ec4899"/>
+            <path d="M104,174 Q120,190 136,174" fill="none" stroke="#831843" stroke-width="5" stroke-linecap="round"/>
+          </svg>`
+      },
+      {
+        id: 'frog',
+        name: 'カエル',
+        emoji: '🐸',
+        bg: 'linear-gradient(135deg, #facc15 0%, #eab308 100%)',
+        call: 'ケロケロ！🐸',
+        svg: `
+          <svg viewBox="0 0 240 240" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="76" cy="76" r="32" fill="#4ade80" stroke="#14532d" stroke-width="6"/>
+            <circle cx="164" cy="76" r="32" fill="#4ade80" stroke="#14532d" stroke-width="6"/>
+            <ellipse cx="120" cy="142" rx="86" ry="68" fill="#4ade80" stroke="#14532d" stroke-width="6"/>
+            <g class="char-eye">
+              <circle cx="76" cy="76" r="18" fill="#ffffff"/>
+              <circle cx="78" cy="76" r="10" fill="#0f172a"/>
+              <circle cx="74" cy="72" r="3.5" fill="#ffffff"/>
+              <circle cx="164" cy="76" r="18" fill="#ffffff"/>
+              <circle cx="162" cy="76" r="10" fill="#0f172a"/>
+              <circle cx="158" cy="72" r="3.5" fill="#ffffff"/>
+            </g>
+            <ellipse cx="64" cy="148" rx="16" ry="10" fill="#fb7185" opacity="0.75"/>
+            <ellipse cx="176" cy="148" rx="16" ry="10" fill="#fb7185" opacity="0.75"/>
+            <path d="M74,154 Q120,194 166,154" fill="none" stroke="#14532d" stroke-width="7" stroke-linecap="round"/>
+          </svg>`
+      },
+      {
+        id: 'dino',
+        name: '恐竜',
+        emoji: '🦖',
+        bg: 'linear-gradient(135deg, #a78bfa 0%, #7c3aed 100%)',
+        call: 'ガオーッ！🦖',
+        svg: `
+          <svg viewBox="0 0 240 240" xmlns="http://www.w3.org/2000/svg">
+            <polygon points="88,48 110,24 126,52" fill="#facc15" stroke="#14532d" stroke-width="5"/>
+            <polygon points="122,48 148,26 158,58" fill="#facc15" stroke="#14532d" stroke-width="5"/>
+            <rect x="44" y="54" width="152" height="132" rx="58" fill="#22c55e" stroke="#14532d" stroke-width="6"/>
+            <ellipse cx="120" cy="166" rx="54" ry="26" fill="#bbf7d0"/>
+            <g class="char-eye">
+              <circle cx="88" cy="104" r="15" fill="#ffffff"/>
+              <circle cx="90" cy="104" r="8" fill="#0f172a"/>
+              <circle cx="87" cy="100" r="3" fill="#ffffff"/>
+              <circle cx="152" cy="104" r="15" fill="#ffffff"/>
+              <circle cx="150" cy="104" r="8" fill="#0f172a"/>
+              <circle cx="147" cy="100" r="3" fill="#ffffff"/>
+            </g>
+            <path d="M84,142 Q120,168 156,142" fill="none" stroke="#14532d" stroke-width="6" stroke-linecap="round"/>
+            <polygon points="96,148 106,162 114,151" fill="#ffffff"/>
+            <polygon points="126,151 134,162 144,148" fill="#ffffff"/>
+          </svg>`
+      },
+      {
+        id: 'rocket',
+        name: 'ロケット',
+        emoji: '🚀',
+        bg: 'linear-gradient(135deg, #1e293b 0%, #312e81 100%)',
+        call: 'はっしゃー！🚀',
+        svg: `
+          <svg viewBox="0 0 240 240" xmlns="http://www.w3.org/2000/svg">
+            <path d="M96,184 Q120,236 144,184 Z" fill="#f97316"/>
+            <path d="M106,184 Q120,218 134,184 Z" fill="#fde047"/>
+            <path d="M74,140 L44,182 L82,174 Z" fill="#ef4444" stroke="#7f1d1d" stroke-width="5"/>
+            <path d="M166,140 L196,182 L158,174 Z" fill="#ef4444" stroke="#7f1d1d" stroke-width="5"/>
+            <path d="M120,24 C164,66 168,136 156,184 L84,184 C72,136 76,66 120,24 Z" fill="#ffffff" stroke="#1e293b" stroke-width="6"/>
+            <path d="M120,24 C140,44 150,62 154,76 L86,76 C90,62 100,44 120,24 Z" fill="#ef4444" stroke="#1e293b" stroke-width="5"/>
+            <circle cx="120" cy="118" r="26" fill="#38bdf8" stroke="#1e293b" stroke-width="6"/>
+            <g class="char-eye">
+              <circle cx="111" cy="116" r="5" fill="#0f172a"/>
+              <circle cx="129" cy="116" r="5" fill="#0f172a"/>
+            </g>
+            <path d="M111,126 Q120,134 129,126" fill="none" stroke="#0f172a" stroke-width="3.5" stroke-linecap="round"/>
+          </svg>`
+      }
+    ];
+
+    /**
+     * =========================================================================
+     * 3. DOM 参照
+     * =========================================================================
+     */
+    const dom = {
+      stage: document.getElementById('stage'),
+      charWrap: document.getElementById('character-wrap'),
+      badge: document.getElementById('reaction-badge'),
+      fxCanvas: document.getElementById('fx-canvas'),
+      flashVideo: document.getElementById('flash-video'),
+      analysisCanvas: document.getElementById('analysis-canvas'),
+      camPreviewCanvas: document.getElementById('cam-preview-canvas'),
+      camOffText: document.getElementById('cam-off-text'),
+      flashStatusBadge: document.getElementById('flash-status-badge'),
+      flashWarningBox: document.getElementById('flash-warning-box'),
+      startOverlay: document.getElementById('start-overlay'),
+      startStatus: document.getElementById('start-status'),
+      startError: document.getElementById('start-error'),
+      btnStartSensors: document.getElementById('btn-start-sensors'),
+      settingsModal: document.getElementById('settings-modal'),
+      charGrid: document.getElementById('char-grid'),
+      dotMic: document.getElementById('dot-mic'),
+      dotCam: document.getElementById('dot-cam'),
+      dotWake: document.getElementById('dot-wake'),
+      barMic: document.getElementById('bar-mic'),
+      valMicNow: document.getElementById('val-mic-now'),
+      lineMicThresh: document.getElementById('line-mic-thresh'),
+      rngMicThresh: document.getElementById('rng-mic-thresh'),
+      valMicThresh: document.getElementById('val-mic-thresh'),
+      rngCooldown: document.getElementById('rng-cooldown'),
+      valCooldown: document.getElementById('val-cooldown'),
+      barFlash: document.getElementById('bar-flash'),
+      valFlashNow: document.getElementById('val-flash-now'),
+      lineFlashThresh: document.getElementById('line-flash-thresh'),
+      rngFlashThresh: document.getElementById('rng-flash-thresh'),
+      valFlashThresh: document.getElementById('val-flash-thresh'),
+      chkVoice: document.getElementById('chk-voice-enable'),
+      chkFlash: document.getElementById('chk-flash-enable'),
+      chkSfx: document.getElementById('chk-sfx'),
+      chkAutoSwitch: document.getElementById('chk-autoswitch'),
+      chkSpeech: document.getElementById('chk-speech-enable'),
+      speechLog: document.getElementById('speech-log'),
+      inputGenericKw: document.getElementById('input-generic-kw'),
+      charKwList: document.getElementById('char-kw-list')
+    };
+
+    /**
+     * =========================================================================
+     * 4. Web Audio API シンセサイザー効果音
+     * =========================================================================
+     */
+    function ensureAudioCtx() {
+      if (!state.audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) {
+          state.audioCtx = new AudioContextClass();
+        }
+      }
+      if (state.audioCtx && state.audioCtx.state === 'suspended') {
+        state.audioCtx.resume().catch(() => {});
+      }
+      return state.audioCtx;
+    }
+
+    const SFX = {
+      playBoing() {
+        if (!state.sfxEnabled) return;
+        const ctx = ensureAudioCtx();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(280, now);
+        osc.frequency.exponentialRampToValueAtTime(720, now + 0.16);
+        osc.frequency.exponentialRampToValueAtTime(480, now + 0.3);
+        gain.gain.setValueAtTime(0.25, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.34);
+      },
+      playSparkle() {
+        if (!state.sfxEnabled) return;
+        const ctx = ensureAudioCtx();
+        if (!ctx) return;
+        const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+        notes.forEach((freq, idx) => {
+          const t = ctx.currentTime + idx * 0.055;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, t);
+          gain.gain.setValueAtTime(0.18, t);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(t);
+          osc.stop(t + 0.3);
+        });
+      }
+    };
+
+    /**
+     * =========================================================================
+     * 5. 紙吹雪・虹・キラキラ星 演出（#fx-canvas）
+     * =========================================================================
+     */
+    const fxCtx = dom.fxCanvas.getContext('2d');
+    let particles = [];
+    let rainbowAlpha = 0;
+
+    function resizeFxCanvas() {
+      dom.fxCanvas.width = window.innerWidth;
+      dom.fxCanvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeFxCanvas);
+
+    function spawnBurst(isFlashSuper) {
+      const w = dom.fxCanvas.width;
+      const h = dom.fxCanvas.height;
+      const count = isFlashSuper ? 85 : 28;
+      const colors = ['#facc15', '#fb7185', '#38bdf8', '#4ade80', '#c084fc', '#ffffff'];
+
+      if (isFlashSuper) {
+        rainbowAlpha = 1.0;
+      }
+
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = (isFlashSuper ? 4 : 2.5) + Math.random() * (isFlashSuper ? 10 : 6);
+        particles.push({
+          x: w / 2,
+          y: h / 2,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - (isFlashSuper ? 3 : 2),
+          size: 7 + Math.random() * 10,
+          color: colors[i % colors.length],
+          rot: Math.random() * Math.PI * 2,
+          vrot: (Math.random() - 0.5) * 0.25,
+          life: 1.0,
+          decay: isFlashSuper ? 0.012 + Math.random() * 0.01 : 0.02 + Math.random() * 0.015,
+          shape: i % 3 === 0 ? 'star' : 'rect'
+        });
+      }
+    }
+
+    function drawStar(ctx, x, y, r) {
+      ctx.beginPath();
+      for (let i = 0; i < 5; i++) {
+        const a = (i * 4 * Math.PI) / 5 - Math.PI / 2;
+        const px = x + Math.cos(a) * r;
+        const py = y + Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    function animateFx() {
+      const w = dom.fxCanvas.width;
+      const h = dom.fxCanvas.height;
+      fxCtx.clearRect(0, 0, w, h);
+
+      // 虹のアーチ演出
+      if (rainbowAlpha > 0.01) {
+        const rainbowColors = ['#ef4444', '#f97316', '#facc15', '#22c55e', '#3b82f6', '#a855f7'];
+        const maxR = Math.min(w, h) * 0.52;
+        fxCtx.save();
+        fxCtx.globalAlpha = rainbowAlpha * 0.72;
+        rainbowColors.forEach((col, i) => {
+          fxCtx.beginPath();
+          fxCtx.arc(w / 2, h * 0.62, maxR - i * 11, Math.PI, 0, false);
+          fxCtx.strokeStyle = col;
+          fxCtx.lineWidth = 10;
+          fxCtx.stroke();
+        });
+        fxCtx.restore();
+        rainbowAlpha *= 0.96;
+      }
+
+      // パーティクル更新・描画
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.18;
+        p.rot += p.vrot;
+        p.life -= p.decay;
+
+        if (p.life <= 0) {
+          particles.splice(i, 1);
+          continue;
+        }
+
+        fxCtx.save();
+        fxCtx.globalAlpha = Math.max(0, p.life);
+        fxCtx.translate(p.x, p.y);
+        fxCtx.rotate(p.rot);
+        fxCtx.fillStyle = p.color;
+        if (p.shape === 'star') {
+          drawStar(fxCtx, 0, 0, p.size * 0.7);
+        } else {
+          fxCtx.fillRect(-p.size / 2, -p.size / 3, p.size, p.size * 0.6);
+        }
+        fxCtx.restore();
+      }
+
+      requestAnimationFrame(animateFx);
+    }
+
+    /**
+     * =========================================================================
+     * 6. キャラクター描画 & リアクション制御
+     * =========================================================================
+     */
+    let badgeTimer = null;
+
+    function showBadge(text) {
+      dom.badge.textContent = text;
+      dom.badge.classList.add('show');
+      clearTimeout(badgeTimer);
+      badgeTimer = setTimeout(() => {
+        dom.badge.classList.remove('show');
+      }, 1400);
+    }
+
+    function renderCharacter(index) {
+      state.currentCharIndex = (index + CHARACTERS.length) % CHARACTERS.length;
+      const char = CHARACTERS[state.currentCharIndex];
+      dom.stage.style.background = char.bg;
+      dom.charWrap.innerHTML = char.svg;
+
+      // 設定パネル内の選択状態も同期
+      document.querySelectorAll('.char-pick-btn').forEach((btn, idx) => {
+        btn.classList.toggle('active', idx === state.currentCharIndex);
+      });
+    }
+
+    function triggerVoiceReaction(customText) {
+      if (state.autoSwitchOnVoice && !customText) {
+        renderCharacter(state.currentCharIndex + 1);
+      }
+      const char = CHARACTERS[state.currentCharIndex];
+      showBadge(customText || char.call);
+      SFX.playBoing();
+      spawnBurst(false);
+
+      dom.charWrap.classList.remove('react-jump', 'react-flash');
+      void dom.charWrap.offsetWidth;
+      dom.charWrap.classList.add('react-jump');
+    }
+
+    function triggerFlashReaction() {
+      showBadge('キラキラ〜！✨🌈');
+      SFX.playSparkle();
+      spawnBurst(true);
+
+      dom.charWrap.classList.remove('react-jump', 'react-flash');
+      void dom.charWrap.offsetWidth;
+      dom.charWrap.classList.add('react-flash');
+    }
+
+    /**
+     * =========================================================================
+     * 7. マイク音量ピーク検知ループ（Web Audio API）
+     * =========================================================================
+     */
+    function startMicLoop() {
+      if (!state.analyser) return;
+      const buf = new Uint8Array(state.analyser.fftSize);
+
+      function loop() {
+        if (!state.analyser) return;
+        state.analyser.getByteTimeDomainData(buf);
+        let sumSq = 0;
+        for (let i = 0; i < buf.length; i++) {
+          const v = (buf[i] - 128) / 128;
+          sumSq += v * v;
+        }
+        const rms = Math.sqrt(sumSq / buf.length);
+        const level = Math.min(100, Math.round(rms * 260));
+
+        if (dom.settingsModal.classList.contains('open')) {
+          dom.barMic.style.width = level + '%';
+          dom.valMicNow.textContent = level;
+        }
+
+        const now = Date.now();
+        if (state.voiceEnabled && level >= state.micThreshold && now - state.lastVoiceTrigger > state.cooldownMs) {
+          state.lastVoiceTrigger = now;
+          triggerVoiceReaction();
+        }
+        requestAnimationFrame(loop);
+      }
+      requestAnimationFrame(loop);
+    }
+
+    /**
+     * =========================================================================
+     * 8. フラッシュ閃光検知ループ（水平8ストリップ輝度差分解析）
+     * =========================================================================
+     */
+    const analysisCtx = dom.analysisCanvas.getContext('2d', { willReadFrequently: true });
+    const previewCtx = dom.camPreviewCanvas.getContext('2d');
+    const STRIP_COUNT = 8;
+    let prevStripLuma = null;
+
+    function updateFlashStatusBadge() {
+      if (!state.camStream || state.flashMode === 'none') {
+        dom.flashStatusBadge.textContent = '● 未開始';
+        dom.flashStatusBadge.className = 'badge-status';
+      } else if (state.flashMode === 'paused') {
+        dom.flashStatusBadge.textContent = '⚠ 停止中';
+        dom.flashStatusBadge.className = 'badge-status warn';
+      } else if (!state.flashEnabled) {
+        dom.flashStatusBadge.textContent = '● 一時停止(OFF)';
+        dom.flashStatusBadge.className = 'badge-status paused';
+      } else if (state.flashMode === 'processor') {
+        dom.flashStatusBadge.textContent = '● 監視中（直接フレーム読取・プレイヤー非起動）';
+        dom.flashStatusBadge.className = 'badge-status active';
+      } else {
+        dom.flashStatusBadge.textContent = '● 監視中（Videoインライン）';
+        dom.flashStatusBadge.className = 'badge-status active';
+      }
+    }
+
+    function showFlashWarning(msg) {
+      dom.flashWarningBox.textContent = msg;
+      dom.flashWarningBox.classList.add('show');
+    }
+
+    /**
+     * 映像フレーム（VideoFrame または HTMLVideoElement）から
+     * 8分割水平ストリップの輝度スパイクを解析する共通関数
+     */
+    function processFlashFrame(source) {
+      const W = 64;
+      const H = 48;
+      const stripH = H / STRIP_COUNT;
+
+      analysisCtx.drawImage(source, 0, 0, W, H);
+
+      // 設定モーダル表示中のみ小型Canvasプレビューを描画
+      if (dom.settingsModal.classList.contains('open')) {
+        previewCtx.drawImage(source, 0, 0, dom.camPreviewCanvas.width, dom.camPreviewCanvas.height);
+      }
+
+      const data = analysisCtx.getImageData(0, 0, W, H).data;
+      const currLuma = new Float32Array(STRIP_COUNT);
+
+      for (let s = 0; s < STRIP_COUNT; s++) {
+        let sum = 0;
+        const yStart = s * stripH;
+        for (let y = yStart; y < yStart + stripH; y++) {
+          for (let x = 0; x < W; x++) {
+            const idx = (y * W + x) * 4;
+            sum += data[idx] * 0.299 + data[idx + 1] * 0.587 + data[idx + 2] * 0.114;
+          }
+        }
+        currLuma[s] = sum / (W * stripH);
+      }
+
+      if (prevStripLuma) {
+        let maxDelta = 0;
+        for (let s = 0; s < STRIP_COUNT; s++) {
+          const delta = currLuma[s] - prevStripLuma[s];
+          if (delta > maxDelta) maxDelta = delta;
+        }
+        const spikeScore = Math.min(100, Math.round((maxDelta / 120) * 100));
+
+        if (dom.settingsModal.classList.contains('open')) {
+          dom.barFlash.style.width = spikeScore + '%';
+          dom.valFlashNow.textContent = spikeScore;
+        }
+
+        const now = Date.now();
+        if (state.flashEnabled && spikeScore >= state.flashThreshold && now - state.lastFlashTrigger > state.cooldownMs) {
+          state.lastFlashTrigger = now;
+          triggerFlashReaction();
+        }
+      }
+      prevStripLuma = currLuma;
+    }
+
+    /**
+     * 方式A（最優先）：MediaStreamTrackProcessor による直接フレーム読取
+     * <video> 要素を一切使用しないため、OS標準プレイヤーが起動しない。
+     * 失敗時または一定時間フレーム未到達時は自動的に方式B（Videoインライン）へフォールバックする。
+     */
+    function startProcessorFlashLoop(videoTrack, camStream) {
+      let frameReceived = false;
+      let fallbackTriggered = false;
+
+      const triggerFallback = () => {
+        if (fallbackTriggered) return;
+        fallbackTriggered = true;
+        if (state.trackReader) {
+          try { state.trackReader.cancel(); } catch (e) {}
+          state.trackReader = null;
+        }
+        startVideoFallback(camStream);
+      };
+
+      // 1.5秒以内にフレームが届かなければ安全にVideoインラインへ切替
+      const timeoutId = setTimeout(() => {
+        if (!frameReceived) {
+          triggerFallback();
+        }
+      }, 1500);
+
+      (async () => {
+        try {
+          const processor = new MediaStreamTrackProcessor({ track: videoTrack });
+          const reader = processor.readable.getReader();
+          state.trackReader = reader;
+          state.flashMode = 'processor';
+          updateFlashStatusBadge();
+
+          while (true) {
+            const { value: frame, done } = await reader.read();
+            if (done || !frame) break;
+            if (!frameReceived) {
+              frameReceived = true;
+              clearTimeout(timeoutId);
+            }
+            try {
+              processFlashFrame(frame);
+            } catch (e) {
+              // フレーム描画一時エラーは無視
+            } finally {
+              frame.close();
+            }
+          }
+        } catch (e) {
+          clearTimeout(timeoutId);
+          if (!frameReceived) {
+            triggerFallback();
+          } else {
+            state.flashMode = 'paused';
+            dom.dotCam.classList.remove('on');
+            updateFlashStatusBadge();
+          }
+        }
+      })();
+    }
+
+    /**
+     * 方式B（フォールバック）：<video> 要素からのインラインフレーム読取
+     * play() は非同期処理とし、画面遷移を絶対にブロックしない。
+     */
+    let videoLoopStarted = false;
+
+    function startVideoFlashLoop() {
+      if (videoLoopStarted) return;
+      videoLoopStarted = true;
+
+      function loop() {
+        if (state.camStream && state.flashMode === 'video' && dom.flashVideo.readyState >= 2 && !dom.flashVideo.paused) {
+          try {
+            processFlashFrame(dom.flashVideo);
+          } catch (e) {
+            // フレーム読み取り一時エラーは無視
+          }
+        }
+        requestAnimationFrame(loop);
+      }
+      requestAnimationFrame(loop);
+    }
+
+    function startVideoFallback(stream) {
+      try {
+        const v = dom.flashVideo;
+        v.muted = true;
+        v.playsInline = true;
+        v.autoplay = true;
+        v.controls = false;
+        v.disablePictureInPicture = true;
+        v.setAttribute('playsinline', '');
+        v.setAttribute('webkit-playsinline', '');
+        v.setAttribute('muted', '');
+
+        const handleNativeInterrupt = () => {
+          state.flashMode = 'paused';
+          dom.dotCam.classList.remove('on');
+          updateFlashStatusBadge();
+          showFlashWarning('アプリ内ブラウザの制限で全画面化した可能性があります。Safari本体で開いてください。');
+        };
+
+        v.onpause = () => {
+          if (state.camStream && state.flashMode === 'video') {
+            handleNativeInterrupt();
+          }
+        };
+        v.addEventListener('webkitbeginfullscreen', handleNativeInterrupt, { once: true });
+
+        v.srcObject = stream;
+        state.flashMode = 'video';
+        updateFlashStatusBadge();
+        startVideoFlashLoop();
+
+        // await でハングさせないよう非同期で再生を試みる
+        const playPromise = v.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch(() => {
+            handleNativeInterrupt();
+          });
+        }
+      } catch (e) {
+        state.flashMode = 'paused';
+        dom.dotCam.classList.remove('on');
+        updateFlashStatusBadge();
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 9. キーワード音声認識（Web Speech API・任意ON/OFF）
+     * =========================================================================
+     */
+    function toggleSpeechRecognition(enable) {
+      state.speechEnabled = enable;
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+      if (!enable) {
+        if (state.recognition) {
+          try { state.recognition.stop(); } catch (e) {}
+          state.recognition = null;
+        }
+        dom.speechLog.textContent = '待機中（OFF）';
+        return;
+      }
+
+      if (!SpeechRec) {
+        dom.speechLog.textContent = 'このブラウザは音声認識に非対応です';
+        dom.chkSpeech.checked = false;
+        state.speechEnabled = false;
+        return;
+      }
+
+      try {
+        const rec = new SpeechRec();
+        rec.lang = 'ja-JP';
+        rec.continuous = true;
+        rec.interimResults = false;
+
+        rec.onstart = () => {
+          dom.speechLog.textContent = '🎤 聞き取り中…（設定キーワードに反応）';
+        };
+
+        rec.onresult = (event) => {
+          const text = event.results[event.results.length - 1][0].transcript;
+          dom.speechLog.textContent = `認識: 「${text}」`;
+
+          // 1. キャラ別キーワード判定
+          for (let i = 0; i < CHARACTERS.length; i++) {
+            const c = CHARACTERS[i];
+            const kws = parseKeywords(state.charKeywordsMap[c.id]);
+            if (kws.some(kw => text.includes(kw))) {
+              renderCharacter(i);
+              triggerVoiceReaction(`${c.name}だよ！${c.emoji}`);
+              return;
+            }
+          }
+
+          // 2. 汎用トリガー語判定
+          const generics = parseKeywords(state.genericKeywordsStr);
+          const matched = generics.find(kw => text.includes(kw));
+          if (matched) {
+            triggerVoiceReaction(`${matched}！✨`);
+          }
+        };
+
+        rec.onerror = (e) => {
+          dom.speechLog.textContent = `音声認識エラー: ${e.error}`;
+        };
+
+        rec.onend = () => {
+          if (state.speechEnabled) {
+            try { rec.start(); } catch (e) {}
+          }
+        };
+
+        state.recognition = rec;
+        rec.start();
+      } catch (e) {
+        dom.speechLog.textContent = '音声認識を開始できませんでした';
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 10. Screen Wake Lock（スリープ防止）& センサー初期化（完全堅牢化）
+     * =========================================================================
+     */
+    async function requestWakeLock() {
+      if ('wakeLock' in navigator) {
+        try {
+          state.wakeLock = await navigator.wakeLock.request('screen');
+          dom.dotWake.classList.add('on');
+          state.wakeLock.addEventListener('release', () => {
+            dom.dotWake.classList.remove('on');
+          });
+        } catch (e) {
+          // 非対応・拒否時は無視
+        }
+      }
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && dom.startOverlay.classList.contains('hidden')) {
+        requestWakeLock();
+      }
+    });
+
+    function setStartStatus(msg) {
+      dom.startStatus.textContent = msg;
+      dom.startStatus.classList.add('show');
+    }
+
+    function setStartError(msg) {
+      dom.startError.textContent = msg;
+      dom.startError.classList.add('show');
+    }
+
+    async function initSensors() {
+      dom.startError.classList.remove('show');
+      dom.btnStartSensors.disabled = true;
+      dom.btnStartSensors.textContent = '起動中...';
+      setStartStatus('音声・スリープ防止を初期化しています...');
+
+      // 1. AudioContext（個別try/catch）
+      try {
+        ensureAudioCtx();
+      } catch (e) {}
+
+      // 2. Wake Lock（非同期で実行し遷移をブロックしない）
+      try {
+        requestWakeLock();
+      } catch (e) {}
+
+      // 3. mediaDevices 利用可否チェック（非HTTPS等）
+      if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+        setStartError('この環境ではカメラ・マイクを利用できません（HTTPS接続が必要です）。デモモードでお試しください。');
+        dom.startStatus.classList.remove('show');
+        dom.btnStartSensors.disabled = false;
+        dom.btnStartSensors.textContent = 'カメラ・マイクを有効にして開始';
+        return;
+      }
+
+      let audioStream = null;
+      let videoStream = null;
+
+      // 4. まずはカメラ＋マイク同時取得を試みる
+      setStartStatus('カメラ・マイクの許可を確認しています...');
+      try {
+        const combined = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: {
+            facingMode: 'user',
+            width: { ideal: 160 },
+            height: { ideal: 120 }
+          }
+        });
+        audioStream = combined;
+        videoStream = combined;
+      } catch (combinedErr) {
+        // 同時取得に失敗した場合はマイクとカメラを個別にフォールバック取得
+        setStartStatus('個別にマイク・カメラの接続を試しています...');
+        try {
+          audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        } catch (e) {
+          audioStream = null;
+        }
+        try {
+          videoStream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: 'user',
+              width: { ideal: 160 },
+              height: { ideal: 120 }
+            }
+          });
+        } catch (e) {
+          videoStream = null;
+        }
+      }
+
+      // 5. マイク解析の初期化（個別try/catch）
+      let micOk = false;
+      try {
+        if (audioStream && audioStream.getAudioTracks().length > 0 && state.audioCtx) {
+          state.micStream = audioStream;
+          const src = state.audioCtx.createMediaStreamSource(audioStream);
+          state.analyser = state.audioCtx.createAnalyser();
+          state.analyser.fftSize = 512;
+          src.connect(state.analyser);
+          dom.dotMic.classList.add('on');
+          startMicLoop();
+          micOk = true;
+        }
+      } catch (e) {
+        micOk = false;
+      }
+
+      // 6. カメラ（フラッシュ検知）の初期化（個別try/catch・非ブロッキング）
+      let camOk = false;
+      try {
+        if (videoStream && videoStream.getVideoTracks().length > 0) {
+          const videoTrack = videoStream.getVideoTracks()[0];
+          state.camStream = videoStream;
+          dom.camOffText.classList.add('hidden');
+          dom.dotCam.classList.add('on');
+          camOk = true;
+
+          if (typeof MediaStreamTrackProcessor !== 'undefined') {
+            startProcessorFlashLoop(videoTrack, videoStream);
+          } else {
+            startVideoFallback(videoStream);
+          }
+        }
+      } catch (e) {
+        camOk = false;
+      }
+
+      // 7. いずれかが失敗しても必ずメイン画面へ遷移して動作継続する
+      dom.btnStartSensors.disabled = false;
+      dom.btnStartSensors.textContent = 'カメラ・マイクを有効にして開始';
+      dom.startOverlay.classList.add('hidden');
+
+      if (!micOk && !camOk) {
+        showBadge('タップで遊べるよ！✨');
+      } else if (!camOk) {
+        showBadge('マイクON！声で反応するよ🎤');
+      } else if (!micOk) {
+        showBadge('フラッシュ検知ON！⚡');
+      } else {
+        showBadge('準備OK！はいチーズ📸');
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 11. UI 構築 & イベントバインディング
+     * =========================================================================
+     */
+    function buildDynamicUI() {
+      // キャラ手動切替ボタン
+      dom.charGrid.innerHTML = '';
+      CHARACTERS.forEach((c, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'char-pick-btn' + (idx === state.currentCharIndex ? ' active' : '');
+        btn.innerHTML = `<span class="char-pick-emoji">${c.emoji}</span><span>${c.name}</span>`;
+        btn.addEventListener('click', () => {
+          renderCharacter(idx);
+          SFX.playBoing();
+        });
+        dom.charGrid.appendChild(btn);
+      });
+
+      // キャラ別キーワード入力欄
+      dom.charKwList.innerHTML = '';
+      CHARACTERS.forEach((c) => {
+        const wrap = document.createElement('div');
+        wrap.className = 'char-kw-row';
+        wrap.innerHTML = `
+          <label class="char-kw-head" for="kw-${c.id}">${c.emoji} ${c.name}</label>
+          <input id="kw-${c.id}" type="text" value="${state.charKeywordsMap[c.id] || ''}">
+        `;
+        const input = wrap.querySelector('input');
+        input.addEventListener('input', (e) => {
+          state.charKeywordsMap[c.id] = e.target.value;
+          saveSettings();
+        });
+        dom.charKwList.appendChild(wrap);
+      });
+    }
+
+    function syncUIToState() {
+      dom.chkVoice.checked = state.voiceEnabled;
+      dom.chkFlash.checked = state.flashEnabled;
+      dom.chkSfx.checked = state.sfxEnabled;
+      dom.chkAutoSwitch.checked = state.autoSwitchOnVoice;
+
+      dom.rngMicThresh.value = state.micThreshold;
+      dom.valMicThresh.textContent = state.micThreshold;
+      dom.lineMicThresh.style.left = state.micThreshold + '%';
+
+      dom.rngCooldown.value = Math.round(state.cooldownMs / 100);
+      dom.valCooldown.textContent = (state.cooldownMs / 1000).toFixed(1) + '秒';
+
+      dom.rngFlashThresh.value = state.flashThreshold;
+      dom.valFlashThresh.textContent = state.flashThreshold;
+      dom.lineFlashThresh.style.left = state.flashThreshold + '%';
+
+      dom.inputGenericKw.value = state.genericKeywordsStr;
+      updateFlashStatusBadge();
+      buildDynamicUI();
+    }
+
+    // スタートボタン
+    document.getElementById('btn-start-sensors').addEventListener('click', initSensors);
+    document.getElementById('btn-start-demo').addEventListener('click', () => {
+      ensureAudioCtx();
+      requestWakeLock();
+      dom.startOverlay.classList.add('hidden');
+    });
+
+    // メイン画面タップでテスト反応＆キャラ切替
+    dom.stage.addEventListener('click', () => {
+      ensureAudioCtx();
+      triggerVoiceReaction();
+    });
+
+    // 設定モーダル開閉
+    document.getElementById('btn-open-settings').addEventListener('click', (e) => {
+      e.stopPropagation();
+      dom.settingsModal.classList.add('open');
+    });
+
+    document.getElementById('btn-close-settings').addEventListener('click', () => {
+      dom.settingsModal.classList.remove('open');
+    });
+
+    dom.settingsModal.addEventListener('click', (e) => {
+      if (e.target === dom.settingsModal) {
+        dom.settingsModal.classList.remove('open');
+      }
+    });
+
+    // 全画面切替
+    document.getElementById('btn-fullscreen').addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.().catch(() => {});
+      } else {
+        document.exitFullscreen?.().catch(() => {});
+      }
+    });
+
+    // テストボタン
+    document.getElementById('btn-test-voice').addEventListener('click', () => {
+      ensureAudioCtx();
+      triggerVoiceReaction();
+    });
+
+    document.getElementById('btn-test-flash').addEventListener('click', () => {
+      ensureAudioCtx();
+      triggerFlashReaction();
+    });
+
+    // 設定変更イベント（即時保存）
+    dom.chkVoice.addEventListener('change', (e) => {
+      state.voiceEnabled = e.target.checked;
+      saveSettings();
+    });
+
+    dom.chkFlash.addEventListener('change', (e) => {
+      state.flashEnabled = e.target.checked;
+      updateFlashStatusBadge();
+      saveSettings();
+    });
+
+    dom.chkSfx.addEventListener('change', (e) => {
+      state.sfxEnabled = e.target.checked;
+      saveSettings();
+    });
+
+    dom.chkAutoSwitch.addEventListener('change', (e) => {
+      state.autoSwitchOnVoice = e.target.checked;
+      saveSettings();
+    });
+
+    dom.chkSpeech.addEventListener('change', (e) => {
+      toggleSpeechRecognition(e.target.checked);
+    });
+
+    dom.rngMicThresh.addEventListener('input', (e) => {
+      state.micThreshold = Number(e.target.value);
+      dom.valMicThresh.textContent = state.micThreshold;
+      dom.lineMicThresh.style.left = state.micThreshold + '%';
+      saveSettings();
+    });
+
+    dom.rngCooldown.addEventListener('input', (e) => {
+      const sec = Number(e.target.value) / 10;
+      state.cooldownMs = sec * 1000;
+      dom.valCooldown.textContent = sec.toFixed(1) + '秒';
+      saveSettings();
+    });
+
+    dom.rngFlashThresh.addEventListener('input', (e) => {
+      state.flashThreshold = Number(e.target.value);
+      dom.valFlashThresh.textContent = state.flashThreshold;
+      dom.lineFlashThresh.style.left = state.flashThreshold + '%';
+      saveSettings();
+    });
+
+    dom.inputGenericKw.addEventListener('input', (e) => {
+      state.genericKeywordsStr = e.target.value;
+      saveSettings();
+    });
+
+    document.getElementById('btn-reset-keywords').addEventListener('click', () => {
+      state.genericKeywordsStr = DEFAULT_GENERIC_KW;
+      state.charKeywordsMap = { ...DEFAULT_CHAR_KW };
+      syncUIToState();
+      saveSettings();
+    });
+
+    /**
+     * =========================================================================
+     * 12. 単一HTML完結のPWA対応（180x180 PNGアイコン & Manifest 動的生成）
+     * =========================================================================
+     */
+    function initPWA() {
+      try {
+        const size = 180;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+
+        // 背景（角丸の空色）
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(0, 0, size, size);
+
+        // たてがみ（オレンジ）
+        ctx.fillStyle = '#ea580c';
+        ctx.strokeStyle = '#7c2d12';
+        ctx.lineWidth = 4;
+        for (let i = 0; i < 8; i++) {
+          const angle = (i * Math.PI) / 4;
+          const x = 90 + Math.cos(angle) * 52;
+          const y = 94 + Math.sin(angle) * 52;
+          ctx.beginPath();
+          ctx.arc(x, y, 20, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        // 耳
+        ctx.fillStyle = '#facc15';
+        [54, 126].forEach((ex) => {
+          ctx.beginPath();
+          ctx.arc(ex, 56, 16, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        });
+
+        // 顔
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.arc(90, 96, 50, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // ほっぺ
+        ctx.fillStyle = 'rgba(251, 113, 133, 0.8)';
+        ctx.beginPath();
+        ctx.ellipse(62, 106, 10, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(118, 106, 10, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 目
+        ctx.fillStyle = '#0f172a';
+        [72, 108].forEach((mx) => {
+          ctx.beginPath();
+          ctx.arc(mx, 88, 8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(mx - 2.5, 85, 2.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#0f172a';
+        });
+
+        // 鼻と笑顔
+        ctx.fillStyle = '#7c2d12';
+        ctx.beginPath();
+        ctx.moveTo(82, 101);
+        ctx.lineTo(98, 101);
+        ctx.lineTo(90, 111);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = '#7c2d12';
+        ctx.lineWidth = 5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(74, 116);
+        ctx.quadraticCurveTo(90, 132, 106, 116);
+        ctx.stroke();
+
+        const pngDataUrl = canvas.toDataURL('image/png');
+
+        // iOSホーム画面用アイコンをセット
+        const appleIconLink = document.getElementById('apple-touch-icon');
+        if (appleIconLink) {
+          appleIconLink.href = pngDataUrl;
+        }
+
+        // Web App Manifest を Blob URL で動的生成してセット
+        const manifestObj = {
+          name: 'カメラ目線キャッチ！キッズ・スマイル・トリガー',
+          short_name: 'スマイルトリガー',
+          start_url: './',
+          display: 'standalone',
+          orientation: 'any',
+          background_color: '#38bdf8',
+          theme_color: '#38bdf8',
+          icons: [
+            {
+              src: pngDataUrl,
+              sizes: '180x180',
+              type: 'image/png',
+              purpose: 'any maskable'
+            }
+          ]
+        };
+        const manifestBlob = new Blob([JSON.stringify(manifestObj)], { type: 'application/manifest+json' });
+        const manifestLink = document.getElementById('pwa-manifest');
+        if (manifestLink) {
+          manifestLink.href = URL.createObjectURL(manifestBlob);
+        }
+      } catch (e) {
+        // アイコン・マニフェスト生成失敗時もアプリ本体に影響させない
+      }
+    }
+
+    // 初期化
+    window.onload = () => {
+      initPWA();
+      loadSettings();
+      resizeFxCanvas();
+      syncUIToState();
+      renderCharacter(0);
+      animateFx();
+    };
+  </script>
+</body>
+</html>
